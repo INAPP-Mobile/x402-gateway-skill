@@ -4,24 +4,12 @@
 //   node call.mjs --list
 //   node call.mjs --quote <tool> '<json-body>'
 //   node call.mjs <tool> '<json-body>'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, openSync, closeSync, unlinkSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BASE = process.env.X402_GATEWAY_URL || "https://x402.freeq.one";
-const here = dirname(fileURLToPath(import.meta.url));
-
-// Minimal .env loader (no dependency): KEY=value lines, never prints values.
-function loadEnv() {
-  const p = join(here, ".env");
-  if (!existsSync(p)) return;
-  for (const line of readFileSync(p, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-}
-loadEnv();
 
 export function caps() {
   const perCall = Number(process.env.X402_MAX_PER_CALL_USD ?? "0.10");
@@ -33,15 +21,39 @@ export function caps() {
 
 const ledgerPath = () => process.env.X402_LEDGER_PATH || join(homedir(), ".x402-gateway", "spend.json");
 export function spentToday(now = new Date()) {
-  try {
-    const data = JSON.parse(readFileSync(ledgerPath(), "utf8"));
-    return data.date === now.toISOString().slice(0, 10) ? Number(data.usd) || 0 : 0;
-  } catch { return 0; }
+  let raw;
+  try { raw = readFileSync(ledgerPath(), "utf8"); }
+  catch (e) {
+    if (e.code === "ENOENT") return 0; // first run only
+    throw new Error(`Spend ledger unreadable (${e.code || e.message}) — refusing to sign`);
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch { throw new Error("Spend ledger malformed — refusing to sign"); }
+  if (!data || typeof data.date !== "string" || !Number.isFinite(data.usd) || data.usd < 0)
+    throw new Error("Spend ledger invalid — refusing to sign");
+  return data.date === now.toISOString().slice(0, 10) ? data.usd : 0;
 }
-function recordSpend(usd, now = new Date()) {
+export function recordSpend(usd, now = new Date()) {
+  if (!Number.isFinite(usd) || usd < 0) throw new Error("Refusing to record invalid spend amount");
   const p = ledgerPath();
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, JSON.stringify({ date: now.toISOString().slice(0, 10), usd: spentToday(now) + usd }));
+  const lock = `${p}.lock`;
+  let fd = null;
+  for (let i = 0; i < 100 && fd === null; i++) {
+    try { fd = openSync(lock, "wx"); }
+    catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      try { if (Date.now() - statSync(lock).mtimeMs > 30000) { unlinkSync(lock); continue; } } catch {}
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  if (fd === null) throw new Error("Spend ledger locked — refusing to sign");
+  try {
+    const total = spentToday(now) + usd;
+    const tmp = `${p}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify({ date: now.toISOString().slice(0, 10), usd: total }));
+    renameSync(tmp, p); // atomic replace
+  } finally { closeSync(fd); try { unlinkSync(lock); } catch {} }
 }
 
 // Parse a 402 challenge: JSON body {accepts:[...]} or Payment-Required header (base64 JSON).
@@ -95,16 +107,21 @@ async function main() {
   checkCaps(q.usd, caps(), spentToday());
 
   const key = process.env.X402_EVM_PRIVATE_KEY;
-  if (!key) throw new Error("X402_EVM_PRIVATE_KEY not set — create scripts/.env from .env.example (dedicated low-balance wallet)");
+  if (!key) throw new Error("X402_EVM_PRIVATE_KEY not set — configure it in your agent host secret/environment settings (dedicated low-balance wallet)");
   const { wrapFetchWithPaymentFromConfig } = await import("@x402/fetch");
   const { ExactEvmScheme } = await import("@x402/evm");
   const { privateKeyToAccount } = await import("viem/accounts");
+  let signedUsd = null;
   const payFetch = wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(privateKeyToAccount(key)) }],
     // Re-check the actual requirement being signed against caps (defense in depth).
     paymentRequirementsSelector: (_version, reqs) => {
       const r = reqs.find((x) => String(x.network).startsWith("eip155:")) || reqs[0];
-      checkCaps(Number(r.amount ?? r.maxAmountRequired) / 1e6, caps(), spentToday());
+      const micro = Number(r.amount ?? r.maxAmountRequired);
+      if (!Number.isFinite(micro) || micro < 0) throw new Error("Payment requirement amount unreadable — refusing to sign");
+      if (micro !== q.micro) throw new Error(`Payment requirement changed from quoted ${q.micro} to ${micro} micro-USDC — refusing to sign`);
+      signedUsd = micro / 1e6;
+      checkCaps(signedUsd, caps(), spentToday());
       return r;
     },
   });
@@ -112,7 +129,7 @@ async function main() {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const text = await res.text();
-  if (res.ok) recordSpend(q.usd);
+  if (res.ok) { if (signedUsd === null) throw new Error("Paid response without a recorded signed amount"); recordSpend(signedUsd); }
   console.log(text);
   if (!res.ok) process.exit(1);
 }
