@@ -23,3 +23,19 @@ test("caps fail closed on bad env", () => {
   assert.throws(() => caps(), /positive/);
   delete process.env.X402_MAX_PER_CALL_USD;
 });
+import { spentToday, recordSpend } from "./call.mjs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("ledger: missing is first-run zero, malformed refuses, record accumulates", () => {
+  const dir = mkdtempSync(join(tmpdir(), "x402-ledger-"));
+  process.env.X402_LEDGER_PATH = join(dir, "spend.json");
+  assert.equal(spentToday(), 0);
+  recordSpend(0.005); recordSpend(0.005);
+  assert.equal(spentToday(), 0.01);
+  writeFileSync(process.env.X402_LEDGER_PATH, "not json");
+  assert.throws(() => spentToday(), /malformed/);
+  writeFileSync(process.env.X402_LEDGER_PATH, JSON.stringify({ date: "x", usd: -1 }));
+  assert.throws(() => spentToday(), /invalid/);
+  delete process.env.X402_LEDGER_PATH;
+});
