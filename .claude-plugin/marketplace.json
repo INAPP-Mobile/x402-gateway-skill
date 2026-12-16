@@ -1,0 +1,1 @@
+{"name":"x402-gateway","owner":{"name":"INAPP"},"plugins":[{"name":"x402-gateway","source":"./","description":"Pay-per-call APIs and AI research agents on x402 with enforced budget caps."}]}
