@@ -17,9 +17,8 @@ openclaw skills install @INAPP-Mobile/x402-gateway
 
 ```bash
 cd skills/x402-gateway/scripts && npm install
-cp .env.example .env
 ```
-Edit `.env` locally: put a **dedicated low-balance wallet** key (fund it with a few USDC on Base — its balance is your hard cap, never use a main wallet) and your budget caps (`X402_MAX_PER_CALL_USD`, `X402_MAX_DAILY_USD`, enforced fail-closed).
+Configure `X402_EVM_PRIVATE_KEY` in your agent host's secret/environment settings (never paste it in chat or commit it): use a **dedicated low-balance wallet** funded with a few USDC on Base — its balance is your hard cap, never use a main wallet. Budget caps `X402_MAX_PER_CALL_USD` / `X402_MAX_DAILY_USD` are enforced fail-closed.
 
 ## Use
 
