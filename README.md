@@ -1,0 +1,31 @@
+# x402-gateway skill
+
+Add hundreds of pay-per-call APIs + AI research agents to your agent. USDC on Base/Solana, no accounts, no subscriptions. Price quoted before signing; failed calls never charged.
+
+## Install
+
+Coding agents (Claude Code, Cursor, Codex, …):
+```bash
+npx skills add INAPP-Mobile/x402-gateway-skill
+```
+OpenClaw:
+```bash
+openclaw skills install @INAPP-Mobile/x402-gateway
+```
+
+## Setup (once)
+
+```bash
+cd skills/x402-gateway/scripts && npm install
+cp .env.example .env
+```
+Edit `.env` locally: put a **dedicated low-balance wallet** key (fund it with a few USDC on Base — its balance is your hard cap, never use a main wallet) and your budget caps (`X402_MAX_PER_CALL_USD`, `X402_MAX_DAILY_USD`, enforced fail-closed).
+
+## Use
+
+```bash
+node call.mjs --list
+node call.mjs --quote text_to_speech '{"text":"hello"}'
+node call.mjs text_to_speech '{"text":"hello"}'
+```
+Catalog, prices, schemas: `GET https://x402.freeq.one/tools` · MCP: `https://x402.freeq.one/mcp` · Research agent card: `https://x402.freeq.one/.well-known/agent-card.json`
