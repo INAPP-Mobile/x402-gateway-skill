@@ -28,3 +28,9 @@ node call.mjs --quote text_to_speech '{"text":"hello"}'
 node call.mjs text_to_speech '{"text":"hello"}'
 ```
 Catalog, prices, schemas: `GET https://x402.freeq.one/tools` · MCP: `https://x402.freeq.one/mcp` · Research agent card: `https://x402.freeq.one/.well-known/agent-card.json`
+
+## Starter packs & services
+
+- **Self-Host Starter Pack** (pay what you want) — 49 one-click Railway templates with setup notes: https://imapassist.gumroad.com/l/asdysx
+- **x402 API Starter Pack** ($19) — gateway guide + $15 of API credits: https://imapassist.gumroad.com/l/nxpoqb
+- **Build services** — done-for-you setup, paid-API builds, Android apps: https://imapassist.gumroad.com
